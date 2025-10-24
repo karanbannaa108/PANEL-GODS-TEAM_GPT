@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Login Panel — Secure (Hidden Admin)</title>
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0;font-family:Poppins,Inter,sans-serif}
+    body{
+      display:flex;align-items:center;justify-content:center;min-height:100vh;
+      background:linear-gradient(135deg,#5b9df9,#a47be6,#ff8373);
+      padding:24px;
+    }
+    .login-container{
+      width:360px;max-width:95%;background:rgba(255,255,255,0.15);
+      border-radius:16px;padding:36px 28px;text-align:center;backdrop-filter:blur(8px);
+      box-shadow:0 8px 30px rgba(0,0,0,0.2);
+    }
+    .avatar{width:110px;height:110px;margin:0 auto 18px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden}
+    .avatar img{width:70%;height:70%}
+    .login-form input{width:100%;padding:12px 16px;margin:10px 0;border-radius:999px;border:none;outline:none;font-size:15px;background:#fff}
+    .login-form button{width:100%;padding:12px;border-radius:999px;border:none;background:#222;color:#fff;font-weight:600;cursor:pointer;margin-top:12px}
+    .actions{display:flex;gap:10px;justify-content:center;margin-top:10px}
+    .actions button{padding:8px 12px;border-radius:10px;border:none;cursor:pointer;font-weight:500}
+    .note{font-size:13px;color:#fff;margin-top:12px}
+    .modal{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,0.45)}
+    .modal .card{background:#fff;padding:18px;border-radius:12px;min-width:320px;max-width:95%}
+    .modal h3{margin-bottom:8px}
+    .modal input{width:100%;padding:10px;margin:8px 0;border-radius:8px;border:1px solid #ddd}
+    .modal .row{display:flex;gap:8px}
+    .small{font-size:12px;color:#666;margin-top:8px}
+    /* hide any debug/admin-text elements if accidentally left */
+    .hide-on-page { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="login-container">
+    <div class="avatar">
+      <img src="https://cdn-icons-png.flaticon.com/512/847/847969.png" alt="avatar">
+    </div>
+    <form class="login-form" autocomplete="off">
+      <input type="text" placeholder="Username" required id="username" />
+      <input type="password" placeholder="Password" required id="password" />
+      <button type="submit">Login</button>
+    </form>
+    <div class="actions">
+      <button id="adminBtn">Admin</button>
+      <button id="resetBtn">Reset</button>
+    </div>
+    <div class="note">Default login: <b>karan</b> / <b>Welcome@123</b></div>
+    <!-- If some debug text exists, ensure it's hidden -->
+    <div class="hide-on-page">Admin password hidden</div>
+  </div>
+
+  <!-- Admin Modal -->
+  <div class="modal" id="adminModal">
+    <div class="card">
+      <h3 id="adminTitle">Admin Authentication</h3>
+      <div id="adminBody"></div>
+    </div>
+  </div>
+
+<script>
+// --- Crypto helper for hashing ---
+async function sha256Hex(str, salt) {
+  const enc = new TextEncoder();
+  const data = enc.encode(salt + str);
+  const hash = await crypto.subtle.digest('SHA-256', data);
+  const bytes = new Uint8Array(hash);
+  return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+// Defaults
+const DEFAULT_USER = 'karan';
+const DEFAULT_PASS = 'Welcome@123';
+
+function getCreds(){
+  return {
+    u: localStorage.getItem('demo_user') || DEFAULT_USER,
+    p: localStorage.getItem('demo_pass') || DEFAULT_PASS
+  };
+}
+function setCreds(u,p){
+  localStorage.setItem('demo_user', u);
+  localStorage.setItem('demo_pass', p);
+}
+
+// Admin hash storage: key = 'admin_auth' (JSON: {salt, hash})
+async function adminExists(){
+  return !!localStorage.getItem('admin_auth');
+}
+async function createAdmin(password){
+  const salt = crypto.getRandomValues(new Uint8Array(12));
+  const saltHex = Array.from(salt).map(b=>b.toString(16).padStart(2,'0')).join('');
+  const hash = await sha256Hex(password, saltHex);
+  const payload = JSON.stringify({salt: saltHex, hash});
+  localStorage.setItem('admin_auth', payload);
+}
+async function verifyAdmin(password){
+  const payload = localStorage.getItem('admin_auth');
+  if(!payload) return false;
+  try{
+    const obj = JSON.parse(payload);
+    const hash = await sha256Hex(password, obj.salt);
+    return hash === obj.hash;
+  } catch(e){
+    return false;
+  }
+}
+
+// UI elements
+const adminBtn = document.getElementById('adminBtn');
+const adminModal = document.getElementById('adminModal');
+const adminBody = document.getElementById('adminBody');
+const adminTitle = document.getElementById('adminTitle');
+
+adminBtn.addEventListener('click', openAdminModal);
+document.getElementById('resetBtn').addEventListener('click', ()=>{
+  if(confirm('Reset credentials to default?')){
+    localStorage.removeItem('demo_user');
+    localStorage.removeItem('demo_pass');
+    alert('Reset done. Default credentials are active.');
+    document.getElementById('username').value = DEFAULT_USER;
+    document.getElementById('password').value = '';
+  }
+});
+
+async function openAdminModal(){
+  adminModal.style.display = 'flex';
+  adminBody.innerHTML = '<div class="small">Checking admin setup...</div>';
+  if(!await adminExists()){
+    adminTitle.textContent = 'Create Admin Password';
+    adminBody.innerHTML = `
+      <input type="password" id="newAdmin1" placeholder="Enter new admin password" />
+      <input type="password" id="newAdmin2" placeholder="Confirm admin password" />
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">
+        <button id="cancelCreate">Cancel</button>
+        <button id="createAdminBtn" style="background:#0b8f3c;color:#fff">Create</button>
+      </div>
+      <div class="small">Admin password will NOT be stored in the page source. It is hashed and stored in browser storage.</div>
+    `;
+    document.getElementById('cancelCreate').addEventListener('click', ()=> adminModal.style.display='none');
+    document.getElementById('createAdminBtn').addEventListener('click', async ()=>{
+      const a = document.getElementById('newAdmin1').value;
+      const b = document.getElementById('newAdmin2').value;
+      if(!a || !b){ alert('Enter password in both fields.'); return; }
+      if(a !== b){ alert('Passwords do not match.'); return; }
+      await createAdmin(a);
+      alert('Admin password created.');
+      adminModal.style.display = 'none';
+    });
+  } else {
+    adminTitle.textContent = 'Enter Admin Password';
+    adminBody.innerHTML = `
+      <input type="password" id="adminPassInput" placeholder="Enter admin password" />
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">
+        <button id="cancelAuth">Cancel</button>
+        <button id="authBtn" style="background:#222;color:#fff">Unlock</button>
+      </div>
+      <div class="small">If you forgot admin password, you can reset admin (this will remove admin protection).</div>
+      <div style="display:flex;gap:8px;justify-content:flex-start;margin-top:8px">
+        <button id="resetAdminBtn" style="background:#e03c31;color:#fff">Reset Admin</button>
+      </div>
+    `;
+    document.getElementById('cancelAuth').addEventListener('click', ()=> adminModal.style.display='none');
+    document.getElementById('authBtn').addEventListener('click', async ()=>{
+      const attempt = document.getElementById('adminPassInput').value;
+      if(await verifyAdmin(attempt)){
+        showEditor();
+      } else {
+        alert('Wrong admin password.');
+      }
+    });
+    document.getElementById('resetAdminBtn').addEventListener('click', ()=>{
+      if(confirm('Reset admin protection? This will remove stored admin password and require creating a new one.')){
+        localStorage.removeItem('admin_auth');
+        alert('Admin reset. Next time you open Admin you must create a new admin password.');
+        adminModal.style.display = 'none';
+      }
+    });
+  }
+}
+
+function showEditor(){
+  adminTitle.textContent = 'Update Credentials';
+  const creds = getCreds();
+  adminBody.innerHTML = `
+    <input type="text" id="newUser" placeholder="New username" value="${creds.u}" />
+    <input type="text" id="newPass" placeholder="New password" value="${creds.p}" />
+    <div class="row" style="margin-top:8px;display:flex;gap:8px;justify-content:flex-end">
+      <button id="closeEditor">Close</button>
+      <button id="saveCreds" style="background:#0b8f3c;color:#fff">Save</button>
+    </div>
+    <div class="small">Credentials are saved to localStorage (demo only).</div>
+  `;
+  document.getElementById('closeEditor').addEventListener('click', ()=> adminModal.style.display = 'none');
+  document.getElementById('saveCreds').addEventListener('click', ()=>{
+    const nu = document.getElementById('newUser').value.trim();
+    const np = document.getElementById('newPass').value;
+    if(!nu || !np){ alert('Enter username and password.'); return; }
+    setCreds(nu, np);
+    alert('Credentials updated.');
+    adminModal.style.display = 'none';
+    document.getElementById('username').value = nu;
+    document.getElementById('password').value = '';
+  });
+}
+
+// Login flow
+window.addEventListener('DOMContentLoaded', ()=>{
+  const creds = getCreds();
+  document.getElementById('username').value = creds.u;
+});
+document.querySelector('.login-form').addEventListener('submit', function(e){
+  e.preventDefault();
+  const u = document.getElementById('username').value.trim();
+  const p = document.getElementById('password').value;
+  const creds = getCreds();
+  if(u === creds.u && p === creds.p){
+    window.location.href = "https://t.me/godsteampanel";
+  } else {
+    alert('Invalid username or password.');
+  }
+});
+
+// close modal when clicking outside
+adminModal.addEventListener('click', (e)=>{ if(e.target === adminModal) adminModal.style.display = 'none'; });
+</script>
+</body>
+</html>
